@@ -5,7 +5,7 @@
 ### 1. App Store Connect Setup
 - Log into App Store Connect
 - Go to your app → Features → In-App Purchases
-- Create a new Non-Consumable product with ID: `unlockall`
+- Create a new Non-Consumable product with ID: `unlock_all`
 - Set the display name, description, and price
 - Add localized metadata
 - Submit for review
@@ -24,4 +24,4 @@ Make sure In-App Purchase capability is enabled in Xcode:
 - Test on real device (simulator doesn't support IAP)
 
 ## Product IDs to configure in App Store Connect:
-- `unlockall` (Non-Consumable) - Unlock all levels permanently
+- `unlock_all` (Non-Consumable) - Unlock all levels permanently

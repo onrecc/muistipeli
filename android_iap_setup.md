@@ -6,7 +6,7 @@
 
 - Log into Google Play Console
 - Go to your app → Monetize → Products → In-app products  
-- Create a new product with ID: `unlockall`
+- Create a new product with ID: `unlock_all`
 - Set it as "Non-consumable" 
 - Set the display name, description, and price
 - Activate the product
@@ -34,7 +34,7 @@ Make sure your app is properly signed:
 
 ## Product IDs to configure in Google Play Console
 
-- `unlockall` (Non-Consumable) - Unlock all levels permanently
+- `unlock_all` (Non-Consumable) - Unlock all levels permanently
 
 ## Important Notes
 

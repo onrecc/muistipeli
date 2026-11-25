@@ -1,41 +1,44 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'build_config.dart';
 import 'iap.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 class HelpPage extends StatelessWidget {
-  const HelpPage({Key? key}) : super(key: key);
+  const HelpPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFe7eaf6), // Set consistent background color
-      body: Container(
-        child: SafeArea(
-          child: Stack(
-            children: [
-              // Close button
-              Positioned(
-                top: 16,
-                right: 16,
-                child: GestureDetector(
-                  onTap: () => Navigator.of(context).pop(),
-                  child: const Image(
-                    image: AssetImage('lib/icons/close.png'),
-                    width: 32,
-                    height: 32,
-                  ),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            // Close button
+            Positioned(
+              top: 16,
+              right: 16,
+              child: GestureDetector(
+                onTap: () => Navigator.of(context).pop(),
+                child: const Image(
+                  image: AssetImage('lib/icons/close.png'),
+                  width: 32,
+                  height: 32,
                 ),
               ),
-              // Main content
-              Padding(
-                padding: const EdgeInsets.only(top: 70, left: 16, right: 16, bottom: 24),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: ListView(
-                        children: [
+            ),
+            // Main content
+            Padding(
+              padding: const EdgeInsets.only(top: 70, left: 16, right: 16, bottom: 24),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        if (!kInternalBuild &&
+                            !PaymentService.instance.unlocked.value) ...[
                           _buildMenuItem(
                             context,
                             icon: Icons.star,
@@ -50,150 +53,150 @@ class HelpPage extends StatelessWidget {
                             },
                           ),
                           const SizedBox(height: 16),
-                          _buildMenuItem(
-                            context,
-                            icon: Icons.help_outline,
-                            title: 'How to play?',
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => const GuidePage()),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          _buildMenuItem(
-                            context,
-                            icon: Icons.info_outline,
-                            title: 'About us',
-                            onTap: () async {
-                              const urlString = 'https://en.digihappy.fi';
-                              try {
-                                final url = Uri.parse(urlString);
-                                
-                                // Try different launch modes for better Android compatibility
-                                bool launched = false;
-                                
-                                // First try: external application (default browser)
-                                try {
-                                  launched = await launchUrl(
-                                    url,
-                                    mode: LaunchMode.externalApplication,
-                                  );
-                                } catch (e) {
-                                  launched = false;
-                                }
-                                
-                                // Second try: platform default
-                                if (!launched) {
-                                  try {
-                                    launched = await launchUrl(
-                                      url,
-                                      mode: LaunchMode.platformDefault,
-                                    );
-                                  } catch (e) {
-                                    launched = false;
-                                  }
-                                }
-                                
-                                // Third try: in-app web view (last resort)
-                                if (!launched) {
-                                  try {
-                                    launched = await launchUrl(
-                                      url,
-                                      mode: LaunchMode.inAppWebView,
-                                    );
-                                  } catch (e) {
-                                    launched = false;
-                                  }
-                                }
-                                
-                                if (!launched) {
-                                  throw Exception('All launch methods failed');
-                                }
-                                
-                              } catch (e) {
-                                // Show error and provide manual option
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Could not open website automatically. Please visit digihappy.fi in your browser.'),
-                                      backgroundColor: Colors.orange,
-                                      duration: Duration(seconds: 4),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          _buildMenuItem(
-                            context,
-                            icon: Icons.privacy_tip_outlined,
-                            title: 'Terms and Conditions',
-                            onTap: () async {
-                              const urlString = 'https://en.digihappy.fi/palveluehdot#memory-game-privacy';
-                              try {
-                                final url = Uri.parse(urlString);
-                                
-                                bool launched = false;
-                                
-                                try {
-                                  launched = await launchUrl(
-                                    url,
-                                    mode: LaunchMode.externalApplication,
-                                  );
-                                } catch (e) {
-                                  launched = false;
-                                }
-                                
-                                if (!launched) {
-                                  try {
-                                    launched = await launchUrl(
-                                      url,
-                                      mode: LaunchMode.platformDefault,
-                                    );
-                                  } catch (e) {
-                                    launched = false;
-                                  }
-                                }
-                                
-                                if (!launched) {
-                                  try {
-                                    launched = await launchUrl(
-                                      url,
-                                      mode: LaunchMode.inAppWebView,
-                                    );
-                                  } catch (e) {
-                                    launched = false;
-                                  }
-                                }
-                                
-                                if (!launched) {
-                                  throw Exception('Could not open webpage');
-                                }
-                                
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Could not open privacy policy automatically. Please visit en.digihappy.fi/palveluehdot#memory-game-privacy in your browser.'),
-                                      backgroundColor: Colors.orange,
-                                      duration: Duration(seconds: 4),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                          ),
                         ],
-                      ),
+                        _buildMenuItem(
+                          context,
+                          icon: Icons.help_outline,
+                          title: 'How to play?',
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const GuidePage()),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        _buildMenuItem(
+                          context,
+                          icon: Icons.info_outline,
+                          title: 'About us',
+                          onTap: () async {
+                            const urlString = 'https://en.digihappy.fi';
+                            try {
+                              final url = Uri.parse(urlString);
+                              
+                              // Try different launch modes for better Android compatibility
+                              bool launched = false;
+                              
+                              // First try: external application (default browser)
+                              try {
+                                launched = await launchUrl(
+                                  url,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              } catch (e) {
+                                launched = false;
+                              }
+                              
+                              // Second try: platform default
+                              if (!launched) {
+                                try {
+                                  launched = await launchUrl(
+                                    url,
+                                    mode: LaunchMode.platformDefault,
+                                  );
+                                } catch (e) {
+                                  launched = false;
+                                }
+                              }
+                              
+                              // Third try: in-app web view (last resort)
+                              if (!launched) {
+                                try {
+                                  launched = await launchUrl(
+                                    url,
+                                    mode: LaunchMode.inAppWebView,
+                                  );
+                                } catch (e) {
+                                  launched = false;
+                                }
+                              }
+                              
+                              if (!launched) {
+                                throw Exception('All launch methods failed');
+                              }
+                              
+                            } catch (e) {
+                              // Show error and provide manual option
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Could not open website automatically. Please visit digihappy.fi in your browser.'),
+                                    backgroundColor: Colors.orange,
+                                    duration: Duration(seconds: 4),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        _buildMenuItem(
+                          context,
+                          icon: Icons.privacy_tip_outlined,
+                          title: 'Terms and Conditions',
+                          onTap: () async {
+                            const urlString = 'https://en.digihappy.fi/palveluehdot#memory-game-privacy';
+                            try {
+                              final url = Uri.parse(urlString);
+                              
+                              bool launched = false;
+                              
+                              try {
+                                launched = await launchUrl(
+                                  url,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              } catch (e) {
+                                launched = false;
+                              }
+                              
+                              if (!launched) {
+                                try {
+                                  launched = await launchUrl(
+                                    url,
+                                    mode: LaunchMode.platformDefault,
+                                  );
+                                } catch (e) {
+                                  launched = false;
+                                }
+                              }
+                              
+                              if (!launched) {
+                                try {
+                                  launched = await launchUrl(
+                                    url,
+                                    mode: LaunchMode.inAppWebView,
+                                  );
+                                } catch (e) {
+                                  launched = false;
+                                }
+                              }
+                              
+                              if (!launched) {
+                                throw Exception('Could not open webpage');
+                              }
+                              
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Could not open privacy policy automatically. Please visit en.digihappy.fi/palveluehdot#memory-game-privacy in your browser.'),
+                                    backgroundColor: Colors.orange,
+                                    duration: Duration(seconds: 4),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -245,7 +248,7 @@ class HelpPage extends StatelessWidget {
 }
 
 class GuidePage extends StatelessWidget {
-  const GuidePage({Key? key}) : super(key: key);
+  const GuidePage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -296,7 +299,12 @@ class GuidePage extends StatelessWidget {
                             const SizedBox(height: 32),
                             _buildSection('Timer & Stars', 'Each game has a timer.\nAfter you finish, you get:\n\n1 star = Took a bit longer\n2 stars = Pretty quick!\n3 stars = Very fast!'),
                             const SizedBox(height: 32),
-                            _buildSection('Levels', 'Level 1 – 2 x 4 cards (FREE)\nLevel 2 – 3 x 4 cards (FREE)\nLevel 3 – 3 x 6 cards (Unlock to play)\nLevel 4 – 4 x 6 cards (Unlock to play)'),
+                            _buildSection(
+                              'Levels',
+                              kInternalBuild
+                                  ? 'Level 1 – 2 x 4 cards\nLevel 2 – 3 x 4 cards\nLevel 3 – 3 x 6 cards\nLevel 4 – 4 x 6 cards'
+                                  : 'Level 1 – 2 x 4 cards (FREE)\nLevel 2 – 3 x 4 cards (FREE)\nLevel 3 – 3 x 6 cards (Unlock to play)\nLevel 4 – 4 x 6 cards (Unlock to play)',
+                            ),
                           ],
                         ),
                       ),
@@ -338,132 +346,100 @@ class GuidePage extends StatelessWidget {
 }
 
 class PurchasePage extends StatefulWidget {
-  const PurchasePage({Key? key}) : super(key: key);
+  const PurchasePage({super.key});
 
   @override
   State<PurchasePage> createState() => _PurchasePageState();
 }
 
 class _PurchasePageState extends State<PurchasePage> {
-  final PaymentService _paymentService = PaymentService();
-  List<ProductDetails> _products = [];
+  final PaymentService _paymentService = PaymentService.instance;
+  StreamSubscription<PurchaseEvent>? _purchaseEvents;
+  ProductDetails? _product;
   bool _isLoading = true;
   bool _isPurchasing = false;
+  // Only react to results of actions started on this page.
+  bool _awaitingStoreResult = false;
 
   @override
   void initState() {
     super.initState();
-    _initPaymentService();
+    _purchaseEvents = _paymentService.events.listen(_onPurchaseEvent);
+    _loadProduct();
   }
 
   @override
   void dispose() {
-    _paymentService.dispose();
+    _purchaseEvents?.cancel();
     super.dispose();
   }
 
-  Future<void> _initPaymentService() async {
-    _paymentService.onPurchaseComplete = (success) {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Purchase successful! All levels unlocked.'),
+  Future<void> _loadProduct() async {
+    await _paymentService.initialize();
+    final product = await _paymentService.loadUnlockAllProduct();
+    if (mounted) {
+      setState(() {
+        _product = product;
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _onPurchaseEvent(PurchaseEvent event) {
+    if (!mounted || !_awaitingStoreResult) return;
+    _awaitingStoreResult = false;
+    setState(() {
+      _isPurchasing = false;
+    });
+
+    final messenger = ScaffoldMessenger.of(context);
+    switch (event.type) {
+      case PurchaseEventType.purchased:
+      case PurchaseEventType.restored:
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(event.type == PurchaseEventType.purchased
+                ? 'Purchase successful! All levels unlocked.'
+                : 'Purchase restored! All levels unlocked.'),
             backgroundColor: Colors.green,
           ),
         );
         // Navigate back to main screen
         Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    };
-
-    _paymentService.onPurchaseError = (error) {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
+      case PurchaseEventType.canceled:
+        break;
+      case PurchaseEventType.error:
+        messenger.showSnackBar(
           SnackBar(
-            content: Text('Purchase failed: $error'),
+            content: Text('Purchase failed: ${event.message}'),
             backgroundColor: Colors.red,
           ),
         );
-      }
-    };
-
-    try {
-      await _paymentService.initialize();
-      final products = await _paymentService.loadProducts();
-      if (mounted) {
-        setState(() {
-          _products = products;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to load products: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
     }
   }
 
   Future<void> _handlePurchase() async {
-    if (_products.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Products not available. Please check your internet connection.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
+    final product = _product;
+    if (product == null) return;
 
     setState(() {
       _isPurchasing = true;
     });
-
-    try {
-      final unlockAllProduct = _products.firstWhere(
-        (product) => product.id == 'unlock_all',
-        orElse: () => throw Exception('Unlock all product not found'),
-      );
-      await _paymentService.purchaseProduct(unlockAllProduct);
-    } catch (e) {
-      setState(() {
-        _isPurchasing = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+    _awaitingStoreResult = true;
+    await _paymentService.buyUnlockAll(product);
   }
 
   Future<void> _handleRestorePurchases() async {
     setState(() {
       _isPurchasing = true;
     });
-
-    try {
-      await _paymentService.restorePurchases();
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-      }
+    _awaitingStoreResult = true;
+    await _paymentService.restorePurchases();
+    // Nothing to restore sends no event, so stop the spinner here.
+    if (mounted) {
+      setState(() {
+        _isPurchasing = false;
+      });
     }
   }
 
@@ -520,7 +496,7 @@ class _PurchasePageState extends State<PurchasePage> {
                         ),
                       ),
                     )
-                  else if (_products.isEmpty)
+                  else if (_product == null)
                     Expanded(
                       child: Center(
                         child: Column(
@@ -592,7 +568,7 @@ class _PurchasePageState extends State<PurchasePage> {
                                   ),
                                   textAlign: TextAlign.center,
                                 ),
-                                if (_products.isNotEmpty) ...[
+                                if (_product != null) ...[
                                   const SizedBox(height: 24),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -605,7 +581,7 @@ class _PurchasePageState extends State<PurchasePage> {
                                       ),
                                     ),
                                     child: Text(
-                                      _products.first.price,
+                                      _product!.price,
                                       style: TextStyle(
                                         fontSize: priceSize,
                                         fontWeight: FontWeight.bold,
@@ -678,7 +654,7 @@ class _PurchasePageState extends State<PurchasePage> {
 
 class PlaceholderPage extends StatelessWidget {
   final String title;
-  const PlaceholderPage({Key? key, required this.title}) : super(key: key);
+  const PlaceholderPage({super.key, required this.title});
 
   @override
   Widget build(BuildContext context) {
@@ -776,7 +752,7 @@ class PlaceholderPage extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Theme.of(context).primaryColor.withOpacity(0.1),
+              Theme.of(context).primaryColor.withValues(alpha: 0.1),
               Colors.white,
             ],
           ),

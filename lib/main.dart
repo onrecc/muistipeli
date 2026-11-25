@@ -1,11 +1,14 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
 import 'package:muistipeli/help.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
-import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'game.dart';
 import 'iap.dart';
+import 'sound.dart';
+import 'sound_button.dart';
 import 'dart:math';
 
 void main() {
@@ -52,235 +55,149 @@ class GridSelectionPage extends StatefulWidget {
   State<GridSelectionPage> createState() => _GridSelectionPageState();
 }
 
-class _GridSelectionPageState extends State<GridSelectionPage> {
-  // Track if the full version is purchased and loading state
-  bool _isFullVersion = false;
+// iOS reports equal safe-area insets on both sides in landscape, even though
+// the Dynamic Island is only on one. AppDelegate.swift reports which way the
+// interface is rotated so the card row can use the island-free side.
+const MethodChannel _orientationChannel =
+    MethodChannel('muistipeli/orientation');
+
+class _GridSelectionPageState extends State<GridSelectionPage>
+    with WidgetsBindingObserver {
+  final PaymentService _paymentService = PaymentService.instance;
+  StreamSubscription<PurchaseEvent>? _purchaseEvents;
   bool _isLoading = true;
-  bool _isPurchasing = false;
-  bool _hasShownPurchaseSuccessMessage = false; // Track if we've shown the success message
-  SharedPreferences? _prefs;
-  
-  // Payment service for IAP
-  final PaymentService _paymentService = PaymentService();
-  List<ProductDetails> _products = [];
+  // Spinner state for the purchase modal's buttons.
+  final ValueNotifier<bool> _isPurchasing = ValueNotifier<bool>(false);
+  // Set when the user starts a purchase or restore, so only results they
+  // asked for show a message (not the silent restore on launch).
+  bool _awaitingStoreResult = false;
+  bool _isPurchaseModalOpen = false;
+  ProductDetails? _unlockAllProduct;
+  // UIInterfaceOrientation name from iOS, or null where unknown.
+  String? _interfaceOrientation;
+
+  bool get _isFullVersion => _paymentService.unlocked.value;
 
   @override
   void initState() {
     super.initState();
-    _initPrefs();
-    _initPaymentService();
+    WidgetsBinding.instance.addObserver(this);
+    _updateInterfaceOrientation();
+    SoundEffects.instance.preload();
+    _paymentService.unlocked.addListener(_onUnlockedChanged);
+    _purchaseEvents = _paymentService.events.listen(_onPurchaseEvent);
+    _initPayments();
   }
 
   @override
   void dispose() {
-    _paymentService.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _paymentService.unlocked.removeListener(_onUnlockedChanged);
+    _purchaseEvents?.cancel();
+    _isPurchasing.dispose();
     super.dispose();
   }
 
-  // Initialize payment service
-  Future<void> _initPaymentService() async {
-    // Set up callbacks
-    _paymentService.onPurchaseComplete = (success) {
-      if (success && mounted) {
-        setState(() {
-          _isFullVersion = true;
-          _isPurchasing = false;
-        });
-        // Update SharedPreferences to maintain compatibility
-        _prefs?.setBool('isFullVersion', true);
-        
-        // Only show success message if we haven't shown it before (i.e., it's a new purchase)
-        if (!_hasShownPurchaseSuccessMessage) {
-          _hasShownPurchaseSuccessMessage = true;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Purchase successful! All levels unlocked.'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-      }
-    };
-
-    _paymentService.onPurchaseError = (error) {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-        // Don't show error message for user cancellation
-        if (!error.toLowerCase().contains('cancelled')) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Purchase failed: $error'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
-    };
-
+  Future<void> _initPayments() async {
     try {
-      // Initialize the service
       await _paymentService.initialize();
-      
-      // Load products
-      await _loadProducts();
     } catch (e) {
       debugPrint('Error initializing payment service: $e');
     }
-  }
-
-  Future<void> _loadProducts() async {
-    try {
-      final products = await _paymentService.loadProducts();
-      if (mounted) {
-        setState(() {
-          _products = products;
-          // Use PaymentService state as primary source
-          _isFullVersion = _paymentService.isUnlockAllPurchased;
-        });
-        // Sync with SharedPreferences
-        if (_paymentService.isUnlockAllPurchased) {
-          _prefs?.setBool('isFullVersion', true);
-          // Mark that we've already shown the success message to prevent it on startup
-          _hasShownPurchaseSuccessMessage = true;
-        }
-      }
-    } catch (e) {
-      debugPrint('Error loading products: $e');
-    }
-  }
-
-  // Initialize shared preferences
-  Future<void> _initPrefs() async {
-    try {
-      _prefs = await SharedPreferences.getInstance();
-      await _loadPurchaseStatus();
-    } catch (e) {
-      debugPrint('Error initializing preferences: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
-  }
-
-  // Load purchase status from shared preferences (fallback)
-  Future<void> _loadPurchaseStatus() async {
-    if (_prefs == null) return;
-
     if (mounted) {
       setState(() {
-        // Use SharedPreferences as fallback if PaymentService hasn't loaded yet
-        _isFullVersion = _prefs!.getBool('isFullVersion') ?? false;
+        _isLoading = false;
       });
+    }
+    if (!_isFullVersion) {
+      _unlockAllProduct = await _paymentService.loadUnlockAllProduct();
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    _updateInterfaceOrientation();
+    // The interface orientation can settle after the size changes mid-rotation.
+    Future.delayed(
+      const Duration(milliseconds: 500),
+      _updateInterfaceOrientation,
+    );
+  }
+
+  Future<void> _updateInterfaceOrientation() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      final orientation = await _orientationChannel.invokeMethod<String>(
+        'interfaceOrientation',
+      );
+      if (mounted && orientation != _interfaceOrientation) {
+        setState(() {
+          _interfaceOrientation = orientation;
+        });
+      }
+    } on PlatformException catch (e) {
+      debugPrint('Error reading interface orientation: $e');
+    } on MissingPluginException {
+      // No native channel on this platform; keep symmetric margins.
+    }
+  }
+
+  void _onUnlockedChanged() {
+    if (!mounted) return;
+    setState(() {});
+    if (_isFullVersion && _isPurchaseModalOpen) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _onPurchaseEvent(PurchaseEvent event) {
+    if (!mounted || !_awaitingStoreResult) return;
+    _awaitingStoreResult = false;
+    _isPurchasing.value = false;
+
+    final messenger = ScaffoldMessenger.of(context);
+    switch (event.type) {
+      case PurchaseEventType.purchased:
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Purchase successful! All levels unlocked.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      case PurchaseEventType.restored:
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Purchase restored! All levels unlocked.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      case PurchaseEventType.canceled:
+        break;
+      case PurchaseEventType.error:
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Purchase failed: ${event.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
     }
   }
 
   // Handle purchase of full version using real IAP
-  Future<void> _handlePurchase() async {
-    if (_products.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Products not available. Please check your internet connection.'),
-          backgroundColor: Colors.orange,
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isPurchasing = true;
-    });
-
-    try {
-      // Find the unlock all product
-      final unlockAllProduct = _products.firstWhere(
-        (product) => product.id == 'unlock_all',
-        orElse: () => throw Exception('Unlock all product not found'),
-      );
-
-      // Initiate purchase with timeout
-      await _paymentService.purchaseProduct(unlockAllProduct)
-          .timeout(
-            const Duration(seconds: 30),
-            onTimeout: () {
-              // Reset purchasing state on timeout
-              if (mounted) {
-                setState(() {
-                  _isPurchasing = false;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Purchase timed out. Please try again.'),
-                    backgroundColor: Colors.orange,
-                  ),
-                );
-              }
-              return false;
-            },
-          );
-
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
+  Future<void> _handlePurchase(ProductDetails product) async {
+    _isPurchasing.value = true;
+    _awaitingStoreResult = true;
+    await _paymentService.buyUnlockAll(product);
   }
 
   // Handle restore purchases
   Future<void> _handleRestorePurchases() async {
-    setState(() {
-      _isPurchasing = true;
-    });
-
-    try {
-      await _paymentService.restorePurchases()
-          .timeout(
-            const Duration(seconds: 30),
-            onTimeout: () {
-              if (mounted) {
-                setState(() {
-                  _isPurchasing = false;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Restore timed out. Please try again.'),
-                    backgroundColor: Colors.orange,
-                  ),
-                );
-              }
-            },
-          );
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Restore failed: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isPurchasing = false;
-        });
-      }
-    }
+    _isPurchasing.value = true;
+    _awaitingStoreResult = true;
+    await _paymentService.restorePurchases();
+    // Restoring with nothing to restore sends no event, so stop the spinner
+    // here; a restored purchase still shows its message when it arrives.
+    _isPurchasing.value = false;
   }
 
   void _startGame(BuildContext context, int rows, int cols) {
@@ -292,7 +209,18 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
     );
   }
 
-  void _showPurchaseModal(BuildContext context) {
+  // Same size as lib/icons/Q-mark.png, which the sound button matches.
+  static const double _homeButtonSize = 40;
+  static const double _homeButtonGap = 12;
+
+  void _openHelp() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const HelpPage()),
+    );
+  }
+
+  Future<void> _showPurchaseModal(BuildContext context) async {
     // Get the screen size to make font sizes responsive
     final size = MediaQuery.of(context).size;
     final bool isTablet =
@@ -304,8 +232,12 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
     final double priceSize = isTablet ? 40 : 26;
     final double iconSize = isTablet ? 48 : 34;
 
-    // Check if products are loaded
-    if (_products.isEmpty) {
+    // Retry in case the store wasn't reachable at launch
+    final unlockAllProduct =
+        _unlockAllProduct ??= await _paymentService.loadUnlockAllProduct();
+    if (!context.mounted) return;
+
+    if (unlockAllProduct == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Products not available. Please check your internet connection.'),
@@ -315,19 +247,15 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
       return;
     }
 
-    // Get the unlock all product
-    final unlockAllProduct = _products.firstWhere(
-      (product) => product.id == 'unlock_all',
-      orElse: () => throw Exception('Product not found'),
-    );
-
-    showModalBottomSheet(
+    _isPurchaseModalOpen = true;
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (BuildContext context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
+        return ValueListenableBuilder<bool>(
+          valueListenable: _isPurchasing,
+          builder: (context, isPurchasing, _) {
             return Container(
               height:
                   MediaQuery.of(context).size.height *
@@ -400,14 +328,10 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                       borderRadius: BorderRadius.circular(95),
                       border: Border.all(color: const Color(0xFF9DA2CD), width: 6),
                     ),
-                    child: _isPurchasing
+                    child: isPurchasing
                         ? const CircularProgressIndicator()
                         : GestureDetector(
-                            onTap: _isPurchasing ? null : () async {
-                              setModalState(() {});
-                              await _handlePurchase();
-                              setModalState(() {});
-                            },
+                            onTap: () => _handlePurchase(unlockAllProduct),
                             child: Text(
                               unlockAllProduct.price,
                               textAlign: TextAlign.center,
@@ -422,11 +346,7 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                   const SizedBox(height: 16),
                   // Restore purchases button
                   TextButton(
-                    onPressed: _isPurchasing ? null : () async {
-                      setModalState(() {});
-                      await _handleRestorePurchases();
-                      setModalState(() {});
-                    },
+                    onPressed: isPurchasing ? null : _handleRestorePurchases,
                     child: Text(
                       'Restore Purchases',
                       style: TextStyle(
@@ -444,6 +364,7 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
         );
       },
     );
+    _isPurchaseModalOpen = false;
   }
 
   @override
@@ -467,6 +388,13 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
     // account for system UI insets (status bar, notch, navigation)
     final EdgeInsets padding = MediaQuery.of(context).padding;
     final double safeHeight = screenHeight - padding.top - padding.bottom;
+    // In landscape, skip the safe-area margin on the side without the Dynamic
+    // Island. landscapeLeft has the island on the right, landscapeRight on
+    // the left.
+    final double leftInset =
+        _interfaceOrientation == 'landscapeLeft' ? 0 : padding.left;
+    final double rightInset =
+        _interfaceOrientation == 'landscapeRight' ? 0 : padding.right;
 
     // Landscape layout: single horizontal row with all 4 cards
     if (isLandscape) {
@@ -476,7 +404,8 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
       final double topPad = screenHeight * 0.08;
       const double gap = 8; // Gap between cards
       // compute usable area
-      final double availableWidth = screenWidth - 2 * hPad;
+      final double availableWidth =
+          screenWidth - leftInset - rightInset - 2 * hPad;
       final double availableHeight = safeHeight - topPad - 20; // Add bottom margin
       
       // Calculate card dimensions with proper aspect ratio
@@ -499,19 +428,17 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
       return Scaffold(
         backgroundColor: background,
         body: SafeArea(
+          // Side insets are applied per side below
+          left: false,
+          right: false,
           child: Stack(
             children: <Widget>[
               // HELP BUTTON
               Positioned(
                 top: screenHeight * 0.02,
-                left: screenWidth * 0.04,
+                left: padding.left + screenWidth * 0.04,
                 child: GestureDetector(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => HelpPage()),
-                    );
-                  },
+                  onTap: _openHelp,
                   child: const Image(
                     image: AssetImage('lib/icons/Q-mark.png'),
                     width: 40,
@@ -522,8 +449,8 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
               // Horizontal row of cards - centered in available space
               Positioned(
                 top: topPad + (availableHeight - cardH) / 2, // Center vertically in remaining space
-                left: hPad,
-                right: hPad,
+                left: leftInset + hPad,
+                right: rightInset + hPad,
                 child: Center(
                   child: SizedBox(
                     width: (cardW * 4) + (gap * 3), // Exact width needed for all cards
@@ -576,6 +503,15 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                   ),
                 ),
               ),
+              // SOUND BUTTON, next to the help button
+              Positioned(
+                top: screenHeight * 0.02,
+                left: padding.left +
+                    screenWidth * 0.04 +
+                    _homeButtonSize +
+                    _homeButtonGap,
+                child: const SoundButton(size: _homeButtonSize),
+              ),
             ],
           ),
         ),
@@ -593,12 +529,7 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
               top: screenHeight * 0.02,
               left: screenWidth * 0.04,
               child: GestureDetector(
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => HelpPage(),
-                  );
-                },
+                onTap: _openHelp,
                 child: const Image(
                   image: AssetImage('lib/icons/Q-mark.png'),
                   width: 40,
@@ -677,6 +608,12 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                   ),
                 ],
               ),
+            ),
+            // SOUND BUTTON, next to the help button
+            Positioned(
+              top: screenHeight * 0.02,
+              left: screenWidth * 0.04 + _homeButtonSize + _homeButtonGap,
+              child: const SoundButton(size: _homeButtonSize),
             ),
           ],
         ),
@@ -759,10 +696,12 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                     
                     final double availW = constraints.maxWidth;
                     final double availH = constraints.maxHeight - innerVertPad - sizeTagHeight;
+                    const double cardHeightFactor = 1.25;
                     final double totalWSpacing = internalSpacing * (cols - 1);
                     final double totalHSpacing = internalSpacing * (rows - 1);
                     final double sqW = (availW - totalWSpacing) / cols;
-                    final double sqH = (availH - totalHSpacing) / rows;
+                    final double sqH =
+                      (availH - totalHSpacing) / (rows * cardHeightFactor);
                     
                     // Make card size proportional to container size AND grid complexity with improved scaling
                     final double deviceScale = isTablet ? 1.4 : (isLargePhone ? 1.2 : 1.3); // Bigger scale for tablets
@@ -817,7 +756,7 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                               for (int c = 0; c < cols; c++) ...[
                                 Container(
                                   width: squareSize,
-                                  height: squareSize * 1.25, // Slightly taller cards for better proportion
+                                  height: squareSize * cardHeightFactor,
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFEEEEEE),
                                     borderRadius: BorderRadius.circular(borderRadius),
@@ -892,7 +831,7 @@ class _GridSelectionPageState extends State<GridSelectionPage> {
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.2),
+                            color: Colors.black.withValues(alpha: 0.2),
                             blurRadius: 4,
                             offset: const Offset(0, 2),
                           ),
